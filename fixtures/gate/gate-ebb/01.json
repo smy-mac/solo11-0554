@@ -1,0 +1,8 @@
+{
+  "kind": "tick",
+  "key": "gate-ebb-1",
+  "scene": "gate-ebb",
+  "version": 0,
+  "tick": 1,
+  "action": "ADMIT"
+}

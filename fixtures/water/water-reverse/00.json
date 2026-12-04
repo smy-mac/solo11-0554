@@ -1,0 +1,30 @@
+{
+  "kind": "create",
+  "key": "water-reverse-0",
+  "scene": "water-reverse",
+  "limit": 20,
+  "water": {
+    "D": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 6
+    },
+    "U": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 4
+    },
+    "W": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 0
+    }
+  },
+  "orifice": {
+    "k": 1,
+    "Qmax": 3
+  }
+}

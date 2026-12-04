@@ -1,0 +1,9 @@
+{
+  "kind": "tick",
+  "key": "power-recovery-3",
+  "scene": "power-recovery",
+  "version": 2,
+  "tick": 3,
+  "power": "OFF",
+  "action": "FILL"
+}

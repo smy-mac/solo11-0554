@@ -1,0 +1,11 @@
+{
+  "kind": "tick",
+  "key": "fish-calm-1",
+  "scene": "fish-calm",
+  "version": 0,
+  "tick": 1,
+  "q": 0,
+  "actions": {
+    "i:a": "REST"
+  }
+}

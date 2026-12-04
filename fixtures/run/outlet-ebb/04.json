@@ -1,0 +1,9 @@
+{
+  "kind": "tick",
+  "key": "outlet-ebb-4",
+  "scene": "outlet-ebb",
+  "version": 3,
+  "tick": 4,
+  "high": -3,
+  "action": "RELEASE"
+}

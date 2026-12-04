@@ -1,0 +1,58 @@
+{
+  "kind": "create",
+  "key": "gate-drain-full-0",
+  "scene": "gate-drain-full",
+  "limit": 20,
+  "water": {
+    "C": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 4
+    },
+    "H": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 12
+    },
+    "W": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 20
+    }
+  },
+  "types": {
+    "mica": {
+      "Emax": 5,
+      "B": 1,
+      "a": 1,
+      "Ldrift": 3,
+      "J": 1,
+      "Lcalm": 1,
+      "R": 2,
+      "Emin": 2
+    }
+  },
+  "groups": [
+    {
+      "id": "a",
+      "type": "mica",
+      "position": "U",
+      "count": 2,
+      "E": 4
+    }
+  ],
+  "gate": {
+    "Tin": 0,
+    "Tout": 0,
+    "N": 4,
+    "F": 2,
+    "Vtop": 8,
+    "Pdrain": 2,
+    "Pfill": 4,
+    "Vload": 4
+  },
+  "u_level": 4
+}

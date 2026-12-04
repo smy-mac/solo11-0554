@@ -1,0 +1,9 @@
+{
+  "kind": "tick",
+  "key": "gate-ebb-4",
+  "scene": "gate-ebb",
+  "version": 3,
+  "tick": 4,
+  "high": -3,
+  "action": "RELEASE"
+}

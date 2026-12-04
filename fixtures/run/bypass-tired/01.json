@@ -1,0 +1,12 @@
+{
+  "kind": "tick",
+  "key": "bypass-tired-1",
+  "scene": "bypass-tired",
+  "version": 0,
+  "tick": 1,
+  "bypass": 2,
+  "actions": {
+    "i:a": "SWIM"
+  },
+  "action": "ADMIT"
+}

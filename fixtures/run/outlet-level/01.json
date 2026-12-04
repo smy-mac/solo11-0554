@@ -1,0 +1,8 @@
+{
+  "kind": "tick",
+  "key": "outlet-level-1",
+  "scene": "outlet-level",
+  "version": 0,
+  "tick": 1,
+  "action": "ADMIT"
+}

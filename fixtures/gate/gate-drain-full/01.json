@@ -1,0 +1,8 @@
+{
+  "kind": "tick",
+  "key": "gate-drain-full-1",
+  "scene": "gate-drain-full",
+  "version": 0,
+  "tick": 1,
+  "action": "ADMIT"
+}

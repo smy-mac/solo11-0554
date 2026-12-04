@@ -1,0 +1,27 @@
+{
+  "kind": "create",
+  "key": "fish-fast-0",
+  "scene": "fish-fast",
+  "limit": 20,
+  "types": {
+    "mica": {
+      "Emax": 5,
+      "B": 1,
+      "a": 1,
+      "Ldrift": 3,
+      "J": 1,
+      "Lcalm": 1,
+      "R": 2,
+      "Emin": 2
+    }
+  },
+  "groups": [
+    {
+      "id": "a",
+      "type": "mica",
+      "position": "D",
+      "count": 2,
+      "E": 4
+    }
+  ]
+}

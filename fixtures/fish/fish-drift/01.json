@@ -1,0 +1,11 @@
+{
+  "kind": "tick",
+  "key": "fish-drift-1",
+  "scene": "fish-drift",
+  "version": 0,
+  "tick": 1,
+  "q": 3,
+  "actions": {
+    "i:a": "REST"
+  }
+}

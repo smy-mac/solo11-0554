@@ -1,0 +1,9 @@
+{
+  "kind": "tick",
+  "key": "gate-level-3",
+  "scene": "gate-level",
+  "version": 2,
+  "tick": 3,
+  "high": 0,
+  "action": "RELEASE"
+}

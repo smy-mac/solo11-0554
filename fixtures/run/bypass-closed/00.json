@@ -1,0 +1,73 @@
+{
+  "kind": "create",
+  "key": "bypass-closed-0",
+  "scene": "bypass-closed",
+  "limit": 20,
+  "water": {
+    "D": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 2
+    },
+    "U": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 8
+    },
+    "C": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 3
+    },
+    "H": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 10
+    },
+    "W": {
+      "z": 0,
+      "A": 1,
+      "M": 20,
+      "V": 0
+    }
+  },
+  "orifice": {
+    "k": 1,
+    "Qmax": 3
+  },
+  "types": {
+    "mica": {
+      "Emax": 5,
+      "B": 1,
+      "a": 1,
+      "Ldrift": 3,
+      "J": 1,
+      "Lcalm": 1,
+      "R": 2,
+      "Emin": 2
+    }
+  },
+  "groups": [
+    {
+      "id": "a",
+      "type": "mica",
+      "position": "D",
+      "count": 2,
+      "E": 4
+    }
+  ],
+  "gate": {
+    "Tin": 0,
+    "Tout": 0,
+    "N": 4,
+    "F": 2,
+    "Vtop": 8,
+    "Pdrain": 2,
+    "Pfill": 4,
+    "Vload": 3
+  }
+}

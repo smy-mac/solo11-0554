@@ -1,0 +1,11 @@
+{
+  "kind": "tick",
+  "key": "fish-fast-1",
+  "scene": "fish-fast",
+  "version": 0,
+  "tick": 1,
+  "q": -2,
+  "actions": {
+    "i:a": "REST"
+  }
+}
