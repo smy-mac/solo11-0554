@@ -1,6 +1,6 @@
 """Advance a single immutable-input experiment by one second."""
 from copy import deepcopy
-from . import chamber, cohorts, hydraulics
+from . import chamber, cohorts, hydraulics, reset_contract
 
 
 def initial(config):
@@ -12,13 +12,19 @@ def initial(config):
         for group in state['groups'].values():
             del group['id']
     if 'gate' in config:
-        state.update(gate=dict(phase='LOAD', power='ON', batch=None), batches={})
+        state.update(gate=dict(phase='LOAD', power='ON', batch=None), batches={}, contracts={})
     return state
 
 
 def advance(mode, config, state, event):
     stages, legs, edges = {}, {}, []
     q = event.get('q', 0)
+    gate = state.get('gate')
+    if mode == 'gate' and ('reset' in event or (gate and gate.get('active_contract'))):
+        stages, legs, closed = reset_contract.advance(state, config, event)
+        if closed is not None:
+            stages['gate']['closed_contract'] = closed
+        return stages, legs, []
     if 'groups' in state:
         cohorts.validate_references(mode, state['groups'], event)
         lineage = cohorts.Lineage(event['key'], state['groups'], edges)

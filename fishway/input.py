@@ -140,7 +140,7 @@ def reference(value):
 def tick(mode, e, required):
     required = required + ['version', 'tick'] + (['q'] if mode == 'fish' else [])
     optional = {'water': ['bypass'], 'fish': ['actions', 'merge'],
-                'gate': ['high', 'actions', 'power', 'action'],
+                'gate': ['high', 'actions', 'power', 'action', 'reset'],
                 'run': ['bypass', 'high', 'actions', 'merge', 'power', 'action']}[mode]
     fields(e, required, optional)
     integer(e['version'], 'version', 0, 10000)

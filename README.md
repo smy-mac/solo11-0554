@@ -66,6 +66,13 @@ python3 -B -m fishway audit --db "$lab/$mode.sqlite" --scene "$scene"
 | `merge` | `fish,run` | 两个群 ID 的有序数组，或者空数组，默认空。 |
 | `power` | `gate,run` | `KEEP/ON/OFF`，默认 `KEEP`。 |
 | `action` | `gate,run` | `WAIT/ADMIT/FILL/RELEASE/DRAIN`，默认 `WAIT`。 |
+| `reset` | `gate` | 复位单 `{ticks,candidates,relief}`，仅开单拍携带，详见下文。 |
+
+### 复位单（`gate` 专属）
+
+闸进入 `RESET` 后才可开复位单。开单事件同时办理首拍：`ticks` 为 1–6 拍，`candidates` 是与拍等长的数组，每拍给出 1–3 个互不相同的 `high` 候选（正负含义同普通拍，正为 H→W），`relief` 是零请求拍允许的 W→H 额外腾容上限（升）。每拍只揭晓一项，规划器必须对候选的任意组合都能兑现：非零调水走原高侧水路并足量交付，零请求拍才可在 `relief` 内腾容，闸室按 `Pdrain` 排水至 `Vload` 回 `LOAD`。办单期间闸保持通电，只允许单据安排 `WAIT/DRAIN`；显式 `action/power/actions` 一律拒绝。只有对全部剩余来报仍可兑现的单据才开得成，开单失败不推进版本。揭晓值不在候选内整拍退回（`RESET_CANDIDATE`，退出码 2），原单与已办水账不变；同键同文重放取回原回执。
+
+策略是确定性的 `EARLIEST_RESET`：最小化回到 `LOAD` 的最坏拍号，平局时优先多排闸水、再少腾容。同一来报前缀必得到同一已落账决定，因此 `audit` 能用当拍已知来报和同一准则逐拍复算。
 
 ## 拍内顺序与业务规则
 
@@ -96,6 +103,7 @@ python3 -B -m fishway audit --db "$lab/$mode.sqlite" --scene "$scene"
 | 注排 | `FILLED/DRAINED` 有实量，`FILL_PHASE/DRAIN_PHASE` 阶段不符，`EMPTY_CHAMBER` 闸内无鱼，`NO_SUPPLY` 缺供，`RECOVERY_FULL` W 无余容。 |
 | 释放 | `RELEASED` 已释放，`RELEASE_PHASE/NOT_TOP_VOLUME/OUTLET_LEVEL/LOW_RELEASE_ENERGY` 分别表示就绪阶段、闸室顶位水量、出口水位或体力受阻。 |
 | 电源 | `POWER_OFF` 动作失电，`WAIT` 静置。 |
+| 复位单 | `RESET_OPEN` 无活动单据或重复开单，`RESET_PHASE` 闸不在 `RESET`，`RESET_POWER` 未通电，`RESET_CONTROL` 办单期间夹带其他闸动作，`RESET_CANDIDATE` 来报不在候选清单，`RESET_INFEASIBLE` 不存在能兑现全部候选组合的安排。 |
 | 输入与版本 | `ARGUMENT_ERROR/INPUT_FILE_ERROR/INVALID_INPUT/INVALID_NUMBER/DUPLICATE_FIELD` 为参数或文件错误；`GROUP_UNAVAILABLE/CONTROL_POSITION` 为群引用或控制位置错误；`EVENT_CONFLICT/SCENE_EXISTS/SCENE_NOT_FOUND/MODE_MISMATCH/VERSION_CONFLICT/VERSION_NOT_FOUND/TICK_CONFLICT/TICK_LIMIT` 为幂等、场景、版本或拍号错误。 |
 | 存储 | `STORAGE_ERROR` 携带详情，包括未知 SQLite 模式版本；`AUDIT_DIFFERENCE` 携带复算差异位置。 |
 
@@ -118,3 +126,4 @@ SQLite 存储场景和事件版本、水体和水量分录、鱼群和动作分�
 | `gate-ebb`、`outlet-ebb` | 拍 3 退水后 `C,H,W=(8,5,3)`，出口差 3 dm，放鱼 0，保留闸内 2 尾；拍 4 回水至 `(8,8,0)`，放 2 尾，U 仍有 3 尾。 |
 | `power-recovery` | 拍 2 注水后 `(C,H,W)=(6,10,0)`，拍 3 停电保持该量和闸内 2 尾；拍 4 复电实注 2 至 `(8,8,0)`，拍 5 放 2 尾，拍 6 实排 2 至 `(6,8,2)`，维持 `RESET`，总水量 24。测试在拍 4 写入水分录后注入故障，重开仍是版本 3，原事件键可续做。 |
 | `gate-drain-full` | 拍 4 排水实量 0，`C,H,W=(8,8,20)`，保留 `RESET`。拍 5、6 每次先挪出 W 的 2 L，再实排 2 L，最终 `(4,12,20)`、`LOAD`，总量 36。 |
+| 复位单演练 | 以 `gate-drain-full` 初态把 H 容量改为 12 L，放鱼后 `C,H,W=(8,8,20)`、两尾在 `OUT`。三拍单候选 `{0},{0,-2},{0}`、零拍腾容上限 4 可签：`EARLIEST_RESET` 首拍腾 2 排 2 至 `(6,10,20)`，第二拍来 0 则再腾 2 排完、来 -2 则靠调水腾出的空位当拍排完，末拍静置收尾，终态 `(4,12,20)`、`LOAD`。把第二拍换成 `{+2,-4}` 时开单被 `RESET_INFEASIBLE` 退回，版本停在放鱼后的 3。清单外 `-1` 整拍退回且不推进版本，同键重放只取回原回执。 |

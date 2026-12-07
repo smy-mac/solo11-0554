@@ -6,8 +6,9 @@ import sqlite3
 from . import engine
 from .input import Invalid, canonical, identifier, integer, validate
 
-SCHEMA = 1
-STATE_TABLES = dict(water='water_bodies', groups='fish_groups', gate='chambers', batches='batches')
+SCHEMA = 2
+STATE_TABLES = dict(water='water_bodies', groups='fish_groups', gate='chambers',
+                    batches='batches', contracts='reset_contracts')
 LEDGER_TABLES = ('water_entries', 'fish_entries', 'lineage', 'gate_entries')
 TABLES = (*STATE_TABLES.values(), *LEDGER_TABLES)
 
@@ -87,16 +88,20 @@ def read_state(db, mode, scene, version):
     state = {}
     for name, table in STATE_TABLES.items():
         if ((name == 'water' and mode == 'fish') or (name == 'groups' and mode == 'water') or
-                (name in ('gate', 'batches') and mode not in ('gate', 'run'))):
+                (name in ('gate', 'batches', 'contracts') and mode not in ('gate', 'run'))):
             continue
         rows = get_rows(db, table, scene, version)
-        state[name] = rows['gate'] if name == 'gate' else rows
+        if name == 'gate':
+            state[name] = rows.get('gate', {})
+        else:
+            state[name] = rows
     return state
 
 
 def facts(state, stages, legs, edges):
     rows = {table: state.get(name, {}) for name, table in STATE_TABLES.items()}
     rows['chambers'] = {'gate': state['gate']} if 'gate' in state else {}
+    rows['reset_contracts'] = dict(state.get('contracts', {}))
     rows['water_entries'] = legs
     rows['lineage'] = {str(i): edge for i, edge in enumerate(edges, 1)}
     fish = stages.get('fish', {})
@@ -106,9 +111,12 @@ def facts(state, stages, legs, edges):
     rows['gate_entries'] = {}
     if 'gate' in stages:
         gate = stages['gate']
-        rows['gate_entries']['decision'] = {k: v for k, v in gate.items() if k not in ('loads', 'releases')}
+        rows['gate_entries']['decision'] = {k: v for k, v in gate.items()
+                                            if k not in ('loads', 'releases', 'closed_contract')}
         for kind in ('loads', 'releases'):
             rows['gate_entries'].update({f'{kind}:{i}': row for i, row in enumerate(gate.get(kind, []), 1)})
+        for cid, snapshot in gate.get('closed_contract', {}).items():
+            rows['gate_entries'][f'closed:{cid}'] = snapshot
     return rows
 
 
@@ -193,8 +201,16 @@ def show(path, scene, version=None):
                   if (table != 'water_entries' or 'water' in state)
                   and (table not in ('fish_entries', 'lineage') or 'groups' in state)
                   and (table != 'gate_entries' or 'gate' in state)}
-        return dict(saved, state=state, config=config, event=payload['event'], key=key,
-                    **({'lineage': lineage} if 'groups' in state else {}), ledger=ledger)
+        result = dict(saved, state=state, config=config, event=payload['event'], key=key,
+                      **({'lineage': lineage} if 'groups' in state else {}), ledger=ledger)
+        if 'contracts' in state:
+            result['contracts'] = state['contracts']
+            closed = {entity: data for table in ('gate_entries',)
+                      for entity, data in get_rows(db, table, scene, version).items()
+                      if entity.startswith('closed:')}
+            if closed:
+                result['closed_contracts'] = closed
+        return result
 
 
 class Difference(Storage):
