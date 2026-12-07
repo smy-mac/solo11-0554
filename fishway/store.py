@@ -3,11 +3,12 @@ from contextlib import contextmanager
 from pathlib import Path
 import json
 import sqlite3
-from . import engine
+from . import engine, routing
 from .input import Invalid, canonical, identifier, integer, validate
 
 SCHEMA = 1
-STATE_TABLES = dict(water='water_bodies', groups='fish_groups', gate='chambers', batches='batches')
+STATE_TABLES = dict(water='water_bodies', groups='fish_groups', gate='chambers',
+                    batches='batches', routing='routing_state')
 LEDGER_TABLES = ('water_entries', 'fish_entries', 'lineage', 'gate_entries')
 TABLES = (*STATE_TABLES.values(), *LEDGER_TABLES)
 
@@ -87,16 +88,25 @@ def read_state(db, mode, scene, version):
     state = {}
     for name, table in STATE_TABLES.items():
         if ((name == 'water' and mode == 'fish') or (name == 'groups' and mode == 'water') or
-                (name in ('gate', 'batches') and mode not in ('gate', 'run'))):
+                (name in ('gate', 'batches') and mode not in ('gate', 'run')) or
+                (name == 'routing' and mode != 'run')):
             continue
         rows = get_rows(db, table, scene, version)
-        state[name] = rows['gate'] if name == 'gate' else rows
+        if name == 'gate':
+            state[name] = rows['gate']
+        elif name == 'routing':
+            if 'book' in rows:
+                state[name] = rows['book']
+        else:
+            state[name] = rows
     return state
 
 
 def facts(state, stages, legs, edges):
     rows = {table: state.get(name, {}) for name, table in STATE_TABLES.items()}
     rows['chambers'] = {'gate': state['gate']} if 'gate' in state else {}
+    book = state.get('routing')
+    rows['routing_state'] = {'book': book} if book is not None else {}
     rows['water_entries'] = legs
     rows['lineage'] = {str(i): edge for i, edge in enumerate(edges, 1)}
     fish = stages.get('fish', {})
@@ -193,8 +203,25 @@ def show(path, scene, version=None):
                   if (table != 'water_entries' or 'water' in state)
                   and (table not in ('fish_entries', 'lineage') or 'groups' in state)
                   and (table != 'gate_entries' or 'gate' in state)}
-        return dict(saved, state=state, config=config, event=payload['event'], key=key,
-                    **({'lineage': lineage} if 'groups' in state else {}), ledger=ledger)
+        output = dict(saved, state=state, config=config, event=payload['event'], key=key,
+                     **({'lineage': lineage} if 'groups' in state else {}), ledger=ledger)
+        if state.get('routing') is not None:
+            output['routing'] = routing.public_book(state['routing'])
+        return output
+
+
+def rehearse(path, scene, version, sheet):
+    with connect(path, 'ro') as db, transaction(db):
+        schema(db)
+        mode, config, current = scene_record(db, scene)
+        if mode != 'run':
+            raise Invalid('MODE_MISMATCH', scene)
+        if version is None:
+            version = current
+        integer(version, 'version', 0, 10000)
+        version_record(db, scene, version)
+        state = read_state(db, mode, scene, version)
+        return routing.rehearse_sheet(config, state, sheet, base_version=version)
 
 
 class Difference(Storage):

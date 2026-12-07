@@ -1,5 +1,6 @@
 """Single-chamber cycle and fish batch accounting."""
 from fractions import Fraction
+from . import routing
 from .cohorts import active
 from .hydraulics import balance, level, transfer
 
@@ -44,7 +45,7 @@ def admit(state, config, lineage, event, inside, result):
     return 'ADMITTED'
 
 
-def release(state, config, occupants, result):
+def release(state, config, occupants, result, event=None, lineage=None):
     water, groups, gate = state['water'], state['groups'], state['gate']
     rule = config['gate']
     h, c = level(water['H']), level(water['C'])
@@ -58,15 +59,36 @@ def release(state, config, occupants, result):
     result['blocks'] = [code for code, failed in checks if failed]
     if result['blocks']:
         return result['blocks'][0]
+    verdict = routing.evaluate(state, event or {}, occupants, result, lineage)
+    if verdict is not None:
+        blocked_code, info = verdict
+        result['routing'] = info
+        if blocked_code is not None:
+            return blocked_code
+        route = info['destination']
+    else:
+        route = routing.RIVER
+    # Route tokens name the destination; group positions use the bench's
+    # position codes: river handover -> OUT, observation tank -> O.
+    target_position = 'O' if route == routing.OBSERVE else 'OUT'
     batch_id = gate['batch']
     batch = state['batches'][batch_id]
     result['releases'] = []
+    drill = state.get('routing') is not None
     for key in occupants:
         group = groups[key]
-        group['position'] = 'OUT'
+        group['position'] = target_position
         result['actual'] += group['count']
-        result['releases'].append(dict(group=key, count=group['count'], batch=batch_id))
+        row = dict(group=key, count=group['count'], batch=batch_id)
+        if drill:
+            row['destination'] = route
+        result['releases'].append(row)
     batch.update(status='CLOSED', released=result['actual'])
+    if state.get('routing'):
+        routing.commit(state['routing'], batch_id, route, occupants, result['actual'],
+                       result['routing'], event or {})
+        batch['destination'] = route
+        batch['mark_upper'] = result['routing'].get('cumulative_upper')
     gate.update(phase='RESET', batch=None)
     return 'RELEASED'
 
@@ -107,7 +129,7 @@ def advance(state, config, lineage, event):
     if action == 'WAIT':
         code = 'WAIT'
     elif action == 'RELEASE':
-        code = release(state, config, occupants, result)
+        code = release(state, config, occupants, result, event, lineage)
     elif gate['power'] == 'OFF':
         code = 'POWER_OFF'
     elif action == 'ADMIT':

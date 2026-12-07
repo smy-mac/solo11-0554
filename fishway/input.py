@@ -76,6 +76,7 @@ def validate(mode, event):
 
 def create(mode, e, required):
     required = required + ['limit']
+    optional = []
     if BODIES[mode]:
         required += ['water']
     if mode in ('water', 'run'):
@@ -86,7 +87,12 @@ def create(mode, e, required):
         required += ['gate']
     if mode == 'gate':
         required += ['u_level']
-    fields(e, required)
+    if mode == 'run':
+        optional += ['routing', 'drill', 'marked', 'marks', 'marked_counts', 'mark_counts',
+                     'marked_fish', 'mark_limit', 'mark_quota', 'marked_limit', 'mark_cap',
+                     'quota', 'observe_capacity', 'observation_capacity', 'tank_capacity',
+                     'holding_capacity']
+    fields(e, required, optional=optional)
     integer(e['limit'], 'limit', 1, 10000)
     if 'water' in e:
         fields(e['water'], BODIES[mode], label='water')
@@ -141,7 +147,8 @@ def tick(mode, e, required):
     required = required + ['version', 'tick'] + (['q'] if mode == 'fish' else [])
     optional = {'water': ['bypass'], 'fish': ['actions', 'merge'],
                 'gate': ['high', 'actions', 'power', 'action'],
-                'run': ['bypass', 'high', 'actions', 'merge', 'power', 'action']}[mode]
+                'run': ['bypass', 'high', 'actions', 'merge', 'power', 'action',
+                        'route', 'destination']}[mode]
     fields(e, required, optional)
     integer(e['version'], 'version', 0, 10000)
     integer(e['tick'], 'tick', 1, 10000)
@@ -150,6 +157,12 @@ def tick(mode, e, required):
             integer(e[name], name, 0 if name == 'bypass' else -LIMIT)
     require(e.get('power', 'KEEP') in ('KEEP', 'ON', 'OFF'), 'power')
     require(e.get('action', 'WAIT') in ('WAIT', 'ADMIT', 'FILL', 'RELEASE', 'DRAIN'), 'action')
+    route = e.get('route', e.get('destination'))
+    if route is not None:
+        require(type(route) is str and route.strip().lower() in
+                ('river', 'r', 'out', 'channel', '河道',
+                 'observe', 'observation', 'tank', 'holding', 'hold', 'o', '留观', '槽'),
+                'route')
     actions = e.get('actions', {})
     require(type(actions) is dict, 'actions')
     for group, action in actions.items():

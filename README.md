@@ -42,6 +42,8 @@ python3 -B -m fishway audit --db "$lab/$mode.sqlite" --scene "$scene"
 | `gate` | `C,H,W` | `u_level,types,groups,gate` |
 | `run` | `D,U,C,H,W` | `orifice,types,groups,gate` |
 
+`run` 建场还可带可选的 `routing` 分流演练块（见下文「分流演练」）；不带它的旧场景格式与行为完全不变。
+
 | 字段 | 结构与边界 |
 | --- | --- |
 | `water` | 按水体名索引，每项必填 `{z,A,M,V}`。底标高 `z` 为 ±1000000 dm，截面 `A` 为 1–1000000 dm²，容量 `M` 为 1–1000000 L，实存 `V` 为 0–`M` L。`D/U/C/H/W` 为下池、上池、闸室、高侧、回收池。 |
@@ -66,6 +68,7 @@ python3 -B -m fishway audit --db "$lab/$mode.sqlite" --scene "$scene"
 | `merge` | `fish,run` | 两个群 ID 的有序数组，或者空数组，默认空。 |
 | `power` | `gate,run` | `KEEP/ON/OFF`，默认 `KEEP`。 |
 | `action` | `gate,run` | `WAIT/ADMIT/FILL/RELEASE/DRAIN`，默认 `WAIT`。 |
+| `route` | `run`（仅演练场） | `river`（入河道）或 `observe`（入留观槽）；演练场每次 `RELEASE` 必填，亦可写 `destination` 或大写/别名。 |
 
 ## 拍内顺序与业务规则
 
@@ -95,6 +98,7 @@ python3 -B -m fishway audit --db "$lab/$mode.sqlite" --scene "$scene"
 | 装闸 | `ADMITTED` 已装，`ADMIT_PHASE/INLET_LEVEL/NO_CAPACITY/NO_CANDIDATES` 表示阶段、入口水位、实存容量或候选受阻。 |
 | 注排 | `FILLED/DRAINED` 有实量，`FILL_PHASE/DRAIN_PHASE` 阶段不符，`EMPTY_CHAMBER` 闸内无鱼，`NO_SUPPLY` 缺供，`RECOVERY_FULL` W 无余容。 |
 | 释放 | `RELEASED` 已释放，`RELEASE_PHASE/NOT_TOP_VOLUME/OUTLET_LEVEL/LOW_RELEASE_ENERGY` 分别表示就绪阶段、闸室顶位水量、出口水位或体力受阻。 |
+| 分流演练 | `MARK_LIMIT` 拟入河批次与已入河群在同一可行分配下的累计标记上界超过 `mark_limit`；`OBSERVE_CAPACITY` 留观槽实际空位不足整批；`ROUTE_REQUIRED` 演练场 `RELEASE` 未指定去向；`TOO_MANY_CHOICES` 试排单选择处超过 12。阻断时鱼仍在闸内、批次仍开，当拍水阶段已过账的调水照常提交。 |
 | 电源 | `POWER_OFF` 动作失电，`WAIT` 静置。 |
 | 输入与版本 | `ARGUMENT_ERROR/INPUT_FILE_ERROR/INVALID_INPUT/INVALID_NUMBER/DUPLICATE_FIELD` 为参数或文件错误；`GROUP_UNAVAILABLE/CONTROL_POSITION` 为群引用或控制位置错误；`EVENT_CONFLICT/SCENE_EXISTS/SCENE_NOT_FOUND/MODE_MISMATCH/VERSION_CONFLICT/VERSION_NOT_FOUND/TICK_CONFLICT/TICK_LIMIT` 为幂等、场景、版本或拍号错误。 |
 | 存储 | `STORAGE_ERROR` 携带详情，包括未知 SQLite 模式版本；`AUDIT_DIFFERENCE` 携带复算差异位置。 |
@@ -102,6 +106,60 @@ python3 -B -m fishway audit --db "$lab/$mode.sqlite" --scene "$scene"
 程序向标准输出写 UTF-8 JSON，正常退出 0，输入和版本错误退出 2，存储或审计异常退出 3。`init` 创建版本 1 数据库，已是版本 1 时可重复执行。`BEGIN IMMEDIATE` 内先查全库事件键。入口名、键排序后的紧凑 JSON 和原有数组顺序构成载荷。同键同文重放原回执，同键异文拒绝。写阶段、实体版本与回执一起提交。中断在提交前回滚，提交后回执丢失可用原键取回。
 
 SQLite 存储场景和事件版本、水体和水量分录、鱼群和动作分录及派生边、闸状态和批次及装放分录。当前版本从这些状态实体读入以推进下一拍。`show` 和 `audit` 以只读事务读取快照。复算从创建事件开始逐拍调用同一规则，并逐版本比较实体、分录、配置和回执，检查生效水量、存活尾数和批次守恒。
+
+## 分流演练（可选，仅 `run`）
+
+标记鱼只是这项合成演练的记账层，与鱼种、体力和水力无关。建场时在 `run` 创建事件里加一个 `routing` 块（也接受 `drill` 或等价的扁平字段与别名）：
+
+```json
+"routing": {
+  "marked": {"a": 1, "b": 0},
+  "mark_limit": 1,
+  "observe_capacity": 2
+}
+```
+
+- `marked` 按**起始群原始 ID** 给出每群确切的标记尾数（`0 <= 标记数 <= 群 count`）；`i:` 前缀亦可。
+- `mark_limit` 是整场允许进入河道的标记鱼尾数上限，可为 `0`。
+- `observe_capacity` 是留观槽总容量（尾）。
+
+不带该块的旧场景不走任何演练代码路径，回执、状态与 `audit` 格式保持原样。
+
+### 标记分配与累计上界
+
+合群后子群继承两父群标记数之和（确切）；按闸容拆群时，两支各自的尾数给出其标记数上下界，且两支标记数之和必须等于母群标记数。之后再合并、再拆分都继续服从这条谱系守恒。`fishway/routing.py` 把整条派生谱系建成标记流网络（根为各起始群的确切供应，谱系边容量取两端尾数的较小值，当前群为汇边），用整数最大流求：**所有已入河群加上本次拟入河的在闸群，在同一种可行分配下合计最多有几尾标记鱼**。这是联合最优，不是各批上界相加——同一尾标记鱼不会被算两次；也不能随手挑一组恰好过额度的分配开闸。
+
+每次演练场 `RELEASE` 都用 `route` 指定**整个在闸批次**的去向，两类去向都先过既有的供电、闸相、顶水量、出口水位和体力检查：
+
+- `route="river"`：物理检查通过后计算上述累计上界 `cumulative_upper`；只有 `cumulative_upper <= mark_limit` 才把整批移到 `OUT`（入河），否则回执 `stages.gate.code="MARK_LIMIT"`、`blocks` 含 `MARK_LIMIT`，并在 `stages.gate.routing` 给出上界与额度。鱼仍在闸内、批次仍 `OPEN`、闸相仍 `READY`；该拍是有效版本，水阶段已实际过账的调水（高侧/孔口/旁通）照常记账。
+- `route="observe"`：要求留观槽有容纳整批的实际空位（`observe_capacity - 已占用 >= 批尾数`）。成功后整批移到新位置 `O`（留观槽），占用槽位且不计入入河；空位不足时回执 `OBSERVE_CAPACITY` 并给出 `observation_free/requested`，鱼与批次同样保留。
+- 成功交接后批次整批关闭一次，闸室照常进入 `RESET`，随后按原规则排水两拍回 `LOAD`。前一次去向、槽占用、入河尾数与累计上界都写入版本化的 `routing_state` 账本；重开库、排水、装下一批后继续生效。
+- `show --scene X [--version V]` 在原回执之外附 `routing` 视图：`river.fish/groups/batches/decisions` 与 `observation.occupied/capacity/groups/batches`，每条 `RELEASE` 裁决都留有 `destination、cumulative_upper、mark_limit、accepted` 记录；`audit` 从原始创建与拍事件逐拍复算该账本并比对。
+
+### 只读试排 `rehearse`
+
+值班员可在办件前从库中**指定版本**做只读试排，输入一份按拍排列的操作单（JSON 对象， tick 数组放在 `ticks`/`events`/`operations`/`sheet` 之一，或直接是数组）：
+
+```sh
+python3 -B -m fishway rehearse --db "$lab/drill.sqlite" --scene mix --version 0 \
+  --input sheet.json
+```
+
+水请求（`high/bypass`）与不参与选择的动作（`action/power/actions` 及固定 `merge`、固定 `route`）照填；选择处最多十二处，每处是二元取舍：
+
+- 并群选择：该拍带 `merge: ["i:a","i:b"]` 且 `"merge_choice": true`（或 `merge` 为 `{"pair":[...],"choice":true}`、`merge_choice` 直接给二元数组）。枚举「照单并群」与「暂不并群」。
+- 去向选择：`RELEASE` 拍带 `"route_choice": true`（或 `destination_choice`、`route: {"choice": true}`）。枚举「整批入河」与「整批入槽」。
+
+试排对每个选择组合在基版本状态的深拷贝上走**同一套 `engine.advance` 规则**（水量、闸况、群关系、路由裁决逐拍重新计算），不是拼接单批回执。只有能按原拍序办完的安排才保留：要求 `ADMIT/FILL/DRAIN/RELEASE` 各自成功（`ADMITTED/FILLED/DRAINED/RELEASED`）、照单并群必须 `MERGED`；失败的装载、泵送、放鱼不能靠跳过来交差；正规分段注排水允许多拍完成（每拍有实量即可）。留观槽容量会在整条序列上累计约束，两次都入槽的方案会因第二次 `OBSERVE_CAPACITY` 被剔除。
+
+输出 `arrangements` 是按 `(入河总尾数 river, 累计标记上界 mark_upper)` 的互不支配前沿：同鱼数只留上界最低者，同上界只留入河更多者，相同目标对只保留枚举序最前（默认主选项在前）的一份代表单。每项附 `sheet`——一组带合法 `key/version/tick`、可直接按基版本顺序逐拍提交的完整 tick 事件；以及 `choices`（每处取舍）和 `decisions`（逐次裁决）。顶层还有 `choices、paths_total、paths_feasible`。`rehearsal/plan/trial` 是同一命令的别名。
+
+验收数据（沿用 `fixtures/run/outlet-level/00.json` 的水体与闸参数；`a` 为 1 尾标记、`b` 为 4 尾无标记，槽容 2、额度 1）的八拍单（第 1 拍并群选择，第 3、8 拍去向选择；第 7 拍第二次注水同拍 `high=-4` 把回收池 4 L 调回高位池）恰好给出两个前沿结果：
+
+1. 第 1 拍并群、两批都入河：`river=4, mark_upper=1, observation=0`（混群后唯一标记可能落在任一批，但两批合计的联合上界仍是一）。
+2. 保留 `a、b` 原群、第一批（确知带标记的 `a` 加一尾 `b`）整批入留观槽、第二批（全是 `b` 系无标记鱼）入河：`river=2, mark_upper=0, observation=2`，为后续入河批次留着完整额度。
+
+把方案 1 的操作单实际分两批提交（中间重开库），两批各自的裁决上界都是一，第二次 `RELEASE` 后累计入河 4 尾、累计上界仍为一。另把 `mark_limit` 设为 0：混群第一批请求入河时即使水位、体力全合格也会被 `MARK_LIMIT` 挡在闸内两尾；改送留观槽完成交接并排水复位后，第二批再请求入槽会得到 `OBSERVE_CAPACITY`（槽已满 2 尾）。这些流程由 `tests/test_routing.py` 以标准库 `unittest` 固化，并通过保存版本核对去向、批次、余额与 `audit` 复算。
 
 ## 离线示例结果
 

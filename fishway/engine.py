@@ -1,6 +1,6 @@
 """Advance a single immutable-input experiment by one second."""
 from copy import deepcopy
-from . import chamber, cohorts, hydraulics
+from . import chamber, cohorts, hydraulics, routing
 
 
 def initial(config):
@@ -13,6 +13,9 @@ def initial(config):
             del group['id']
     if 'gate' in config:
         state.update(gate=dict(phase='LOAD', power='ON', batch=None), batches={})
+    policy = routing.extract_policy(config)
+    if policy is not None:
+        state['routing'] = routing.new_book(policy)
     return state
 
 
@@ -36,6 +39,8 @@ def advance(mode, config, state, event):
         stages['gate'] = chamber.advance(state, config, lineage, event)
         if 'transfer' in stages['gate'] and stages['gate']['actual']:
             legs['gate'] = stages['gate']['transfer']
+    if 'routing' in state:
+        routing.sync_edges(state['routing'], edges)
     return stages, legs, edges
 
 
@@ -49,9 +54,11 @@ def conservation(config, state):
             raise RuntimeError('WATER_CONSERVATION')
     if 'groups' in state:
         groups = [g for g in state['groups'].values() if g['active']]
+        positions = ('D', 'U', 'C', 'OUT') if 'gate' in state else ('D', 'U')
+        if state.get('routing') is not None:
+            positions = (*positions, 'O')
         counts = {p: sum(g['count'] for g in groups if g['position'] == p)
-                  for p in (('D', 'U', 'C', 'OUT') if 'gate' in state else ('D', 'U'))
-                  if p != 'D' or 'u_level' not in config}
+                  for p in positions if p != 'D' or 'u_level' not in config}
         result['fish'] = counts
         if sum(counts.values()) != sum(g['count'] for g in config['groups']) or any(
                 not 0 <= g['E'] <= config['types'][g['type']]['Emax'] for g in groups):
@@ -60,8 +67,12 @@ def conservation(config, state):
         batches = state['batches']
         open_batches = {key for key, b in batches.items() if b['status'] == 'OPEN'}
         batch = state['gate']['batch']
-        if (open_batches != ({batch} if batch else set()) or
-                sum(b['released'] for b in batches.values()) != counts['OUT'] or
+        handed_out = sum(b['released'] for b in batches.values())
+        if state.get('routing') is not None:
+            handed = handed_out == counts['OUT'] + counts.get('O', 0)
+        else:
+            handed = handed_out == counts['OUT']
+        if (open_batches != ({batch} if batch else set()) or not handed or
                 any(b['admitted'] != b['released'] for b in batches.values() if b['status'] == 'CLOSED') or
                 (batches[batch]['admitted'] if batch else 0) != counts['C']):
             raise RuntimeError('BATCH_CONSERVATION')
