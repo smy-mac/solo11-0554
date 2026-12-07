@@ -99,9 +99,34 @@ python3 -B -m fishway audit --db "$lab/$mode.sqlite" --scene "$scene"
 | 输入与版本 | `ARGUMENT_ERROR/INPUT_FILE_ERROR/INVALID_INPUT/INVALID_NUMBER/DUPLICATE_FIELD` 为参数或文件错误；`GROUP_UNAVAILABLE/CONTROL_POSITION` 为群引用或控制位置错误；`EVENT_CONFLICT/SCENE_EXISTS/SCENE_NOT_FOUND/MODE_MISMATCH/VERSION_CONFLICT/VERSION_NOT_FOUND/TICK_CONFLICT/TICK_LIMIT` 为幂等、场景、版本或拍号错误。 |
 | 存储 | `STORAGE_ERROR` 携带详情，包括未知 SQLite 模式版本；`AUDIT_DIFFERENCE` 携带复算差异位置。 |
 
-程序向标准输出写 UTF-8 JSON，正常退出 0，输入和版本错误退出 2，存储或审计异常退出 3。`init` 创建版本 1 数据库，已是版本 1 时可重复执行。`BEGIN IMMEDIATE` 内先查全库事件键。入口名、键排序后的紧凑 JSON 和原有数组顺序构成载荷。同键同文重放原回执，同键异文拒绝。写阶段、实体版本与回执一起提交。中断在提交前回滚，提交后回执丢失可用原键取回。
+程序向标准输出写 UTF-8 JSON，正常退出 0，输入和版本错误退出 2，存储或审计异常退出 3。`init` 创建版本 2 数据库，已是当前版本时可重复执行；版本 1 的旧库在首次打开时自动加表迁移到版本 2。`BEGIN IMMEDIATE` 内先查全库事件键。入口名、键排序后的紧凑 JSON 和原有数组顺序构成载荷。同键同文重放原回执，同键异文拒绝。写阶段、实体版本与回执一起提交。中断在提交前回滚，提交后回执丢失可用原键取回。
 
 SQLite 存储场景和事件版本、水体和水量分录、鱼群和动作分录及派生边、闸状态和批次及装放分录。当前版本从这些状态实体读入以推进下一拍。`show` 和 `audit` 以只读事务读取快照。复算从创建事件开始逐拍调用同一规则，并逐版本比较实体、分录、配置和回执，检查生效水量、存活尾数和批次守恒。
+
+## 流量试验单（`trial`）
+
+流量表停用期间，值班员可用 `run` 场景上的可选试验单，在看不到真实流量表和逐池余额的前提下，判断指定鱼群下一拍能否逆游。台架仍按建场时的真实孔口参数结算水量；签单侧只持有冻结的起始水账与鱼群、实际申报的试验操作，以及获准观察的动作码。
+
+试验单走 `python -B -m fishway trial --db ... --input 文件`，查询类事件 `trial_query` 不落账。命令事件有三种，均使用与普通事件相同的全库唯一键和同键同文重放规则：
+
+| `kind` | 必填字段 | 含义 |
+| --- | --- | --- |
+| `trial_open` | `scene,key,version,swimmer,candidates,beats` | 冻结当前版本的共同起始水账和鱼群并开单。 |
+| `trial_tick` | `scene,key,version,tick,op` | 按申报操作办理一个试验拍，真实台账照常过账。 |
+| `trial_close` | `scene,key,version` | 明确结束未结或被拒的单，此后恢复普通操作。 |
+
+| 字段 | 结构与边界 |
+| --- | --- |
+| `swimmer` | 起始时在 D 的待逆游活群完整 ID，试验期间始终 `HOLD`。 |
+| `candidates` | 1–8 个互异的 `{k,Qmax}` 合法孔口组合。真实参数必须属于该集合，否则开单回 `CANDIDATE_SET_MISMATCH`；该检查只回答集合是否适用，不透露是哪一组。 |
+| `beats` | 1–4 个试验拍，每拍 1–4 项互异备选操作。 |
+| `op` | `{bypass,observer?}`：`bypass` 为 0–1000000 L 的 U→W 旁通请求；`observer` 可选，须为起始时在 D 的另一活群。不开闸、不调高侧水、不合群。 |
+
+每个候选组合都用它自己上一拍留下的池水和鱼群，按“先孔口、再旁通、后鱼群”的同一顺序独立模拟。有观察群的拍对它报 `REST`，签单侧只采用回执里的 `RESTED` 或 `NOT_CALM`；无观察群的拍不产生读数，也不缩小候选。同一已知记录不能按不同隐藏参数分别下指令。
+
+开单和每拍回执都带 `query`（查询端点 `trial_query` 返回同结构且不落账）。`feasible` 表示该拍每个可能读数之后都还有办法做完试验并对下一拍给出确定结论；`options` 列出可办操作、各读数幸存的候选与该分支结论，`default` 给出稳定默认路线。默认依据 `PERMIT_CERTAIN` 优先：先选“无论观察到什么都能签允许”的操作，再按旁通量排序，需要保上池水量时可改选另一条可办路线。结单结论只有两种：幸存组合都能让指定群下一拍按原规则 `SWAM`（`ALLOW`），或都不能（`REJECT`）；仍有分歧则该路线不可签单，开单即回 `TRIAL_INFEASIBLE`。
+
+`ALLOW` 签发一笔只在预测拍有效的许可：该拍不加旁通、不下其他操作，仅待逆游群 `SWIM`。许可消费一次后即关闭，同许可的新事件不能再推进；`REJECT` 不能办理逆游，须先 `trial_close` 再恢复普通报拍。试验进行中夹入普通报拍回 `TRIAL_OPEN`。普通回执和水账仍照实保存在原表，签单计算只在 `trials/trial_events/trial_entries` 中保存冻结初态、实际操作、获准读数和幸存候选，不含真实流量或逐池实流。`show` 附 `trial` 视图，`audit` 从原始报文复算普通台账与试验 narrowing；未开试验单的旧场景仍按原办法审计。数据库 schema 现为版本 2，版本 1 的库在首次打开时自动加表迁移。
 
 ## 离线示例结果
 

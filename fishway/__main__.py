@@ -16,10 +16,10 @@ class Parser(argparse.ArgumentParser):
 def main(argv=None):
     parser = Parser(prog='python -B -m fishway')
     verbs = parser.add_subparsers(dest='verb', required=True)
-    for verb in ('init', 'water', 'fish', 'gate', 'run', 'show', 'audit', 'demo'):
+    for verb in ('init', 'water', 'fish', 'gate', 'run', 'show', 'audit', 'demo', 'trial'):
         command = verbs.add_parser(verb)
         command.add_argument('--db', required=True)
-        if verb in ('water', 'fish', 'gate', 'run'):
+        if verb in ('water', 'fish', 'gate', 'run', 'trial'):
             command.add_argument('--input', required=True)
         if verb in ('show', 'audit'):
             command.add_argument('--scene', required=True)
@@ -36,6 +36,18 @@ def main(argv=None):
             output = store.show(args.db, args.scene, args.version)
         elif args.verb == 'audit':
             output = store.audit(args.db, args.scene)
+        elif args.verb == 'trial':
+            try:
+                with open(args.input, encoding='utf-8') as stream:
+                    event = load(stream)
+            except (OSError, UnicodeError, ValueError, RecursionError) as exc:
+                if isinstance(exc, Invalid):
+                    raise
+                raise Invalid('INPUT_FILE_ERROR', str(exc)) from exc
+            if event.get('kind') == 'trial_query':
+                output = store.trial_query(args.db, event)
+            else:
+                output = store.write(args.db, 'run', event)
         else:
             try:
                 with open(args.input, encoding='utf-8') as stream:
